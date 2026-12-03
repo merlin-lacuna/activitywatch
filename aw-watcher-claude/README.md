@@ -19,10 +19,14 @@ readers use. All data stays in the local ActivityWatch database.
 
 ## Report page
 
-`report/index.html` is a page that aw-server serves at
+`report/` holds two pages that aw-server serves. The report is at
 `http://localhost:5600/pages/time-report/`. The page shows the tracked time per
 day or week: Claude conversations by section, Chrome by profile and website,
 and other programs.
+
+The timeline is at `http://localhost:5600/pages/time-report/timeline.html`. It
+shows one day as a ribbon of named stretches of work, such as a Claude section
+or a Chrome profile, with a log of the same stretches below the ribbon.
 
 ## Set up
 

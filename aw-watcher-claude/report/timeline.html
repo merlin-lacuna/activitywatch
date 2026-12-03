@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timeline V2</title>
+<style>
+  /* The look follows a railway timetable: DIN lettering (Bahnschrift ships with
+     Windows), cool paper, and one strong colour per line of work. */
+  :root {
+    --paper: #eef1f5; --surface: #ffffff; --ink: #0f1e3a; --muted: #5a6780; --rule: #d5dbe4; --idle: #e1e6ed;
+    --l0: #94a0b2; --o0: #0f1e3a;
+    --l1: #0b6bcb; --o1: #fff; --l2: #e2562c; --o2: #fff; --l3: #0e9f8e; --o3: #fff; --l4: #e0a100; --o4: #2b1f00;
+    --l5: #7a4fc0; --o5: #fff; --l6: #cf2f6b; --o6: #fff; --l7: #4f8f2b; --o7: #fff; --l8: #1e3a66; --o8: #fff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #0e1626; --surface: #162136; --ink: #e9eef7; --muted: #9aa7bd; --rule: #26334c; --idle: #1b2740;
+      --l0: #5d6a80; --o0: #e9eef7; --l1: #3d8fe6; --l2: #ee6c45; --l3: #1fb5a3; --l4: #eab21a;
+      --l5: #9670dc; --l6: #e0508a; --l7: #69ab40; --l8: #9db8e6; --o8: #0e1626;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font: 16px/1.4 Bahnschrift, "DIN Alternate", "Roboto Condensed", "Segoe UI", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 26px 20px 80px; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  .pages { display: flex; gap: 18px; font-size: 14px; margin-bottom: 30px; }
+  .pages a { color: var(--muted); text-decoration: none; }
+  .pages a:hover { color: var(--ink); text-decoration: underline; }
+  .pages a[aria-current] { color: var(--ink); font-weight: 600; }
+
+  .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: clamp(30px, 4.6vw, 50px); font-weight: 600; font-stretch: 88%; line-height: 1.02; letter-spacing: -0.005em; }
+  .nav { display: flex; gap: 6px; }
+  .nav button {
+    font: inherit; font-size: 15px; color: var(--ink); background: var(--surface); border: 1px solid var(--rule);
+    border-radius: 4px; padding: 7px 13px; cursor: pointer; min-width: 40px;
+  }
+  .nav button:hover { border-color: var(--ink); }
+  .nav button:disabled { opacity: .4; cursor: default; border-color: var(--rule); }
+
+  /* One line that describes the day, or the block under the pointer. */
+  #readout { margin: 10px 0 22px; min-height: 26px; font-size: 18px; color: var(--muted); display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
+  #readout b { color: var(--ink); font-weight: 600; }
+  #readout .swatch { width: 12px; height: 12px; border-radius: 2px; align-self: center; flex: none; }
+
+  /* ---- The day ribbon ---- */
+  .ribbon { position: relative; height: 84px; background: var(--idle); border-radius: 5px; }
+  .block {
+    position: absolute; top: 0; bottom: 0; padding: 0; border: 0; cursor: pointer; overflow: hidden;
+    border-radius: 3px; box-shadow: inset -1.5px 0 0 var(--paper); container-type: inline-size;
+    font: inherit; text-align: left;
+  }
+  .block .text { display: block; padding: 9px 9px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-stretch: 82%; font-size: 15.5px; }
+  .block .dur { display: block; padding: 1px 9px 0; font-stretch: 82%; font-size: 13.5px; opacity: .85; white-space: nowrap; }
+  @container (max-width: 46px) { .block .text, .block .dur { display: none; } }
+  @container (max-width: 92px) { .block .dur { display: none; } }
+  .block:hover, .block.hot { filter: brightness(1.12); z-index: 2; box-shadow: 0 0 0 2px var(--ink); }
+  .dimmed .block:not(.keep) { opacity: .16; }
+  .pause {
+    position: absolute; top: 0; bottom: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px;
+    background: repeating-linear-gradient(135deg, var(--paper) 0 5px, var(--idle) 5px 7px);
+  }
+  .pause span { background: var(--paper); padding: 1px 4px; border-radius: 2px; }
+  .now { position: absolute; top: -6px; bottom: -6px; width: 2px; background: var(--ink); z-index: 3; pointer-events: none; }
+  .now::before { content: ""; position: absolute; top: -3px; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+
+  .axis { position: relative; height: 30px; margin-bottom: 20px; }
+  .tick { position: absolute; top: 0; height: 7px; border-left: 1px solid var(--muted); }
+  .tick span { position: absolute; top: 9px; left: 0; transform: translateX(-50%); font-size: 13.5px; color: var(--muted); }
+  .tick:first-child span { transform: none; }
+  .tick:last-child span { transform: translateX(-100%); }
+
+  /* ---- Lines of work (legend and filter) ---- */
+  .lines { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 34px; }
+  .line {
+    display: inline-flex; align-items: center; gap: 8px; font: inherit; font-size: 14.5px; color: var(--ink);
+    background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 5px 10px 5px 6px; cursor: pointer; max-width: 100%;
+  }
+  .line:hover { border-color: var(--ink); }
+  .line[aria-pressed=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .line .swatch { width: 14px; height: 14px; border-radius: 2px; flex: none; }
+  .line .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .line .time { color: var(--muted); }
+
+  /* ---- The log ---- */
+  .log { list-style: none; margin: 0; padding: 0; }
+  .entry {
+    display: grid; grid-template-columns: 124px 6px minmax(0, 1fr) auto; column-gap: 16px; align-items: stretch;
+    padding: 12px 14px 12px 0; border-top: 1px solid var(--rule); cursor: default;
+  }
+  .entry:first-child { border-top: 0; }
+  .entry .when { text-align: right; color: var(--muted); font-size: 15px; padding-top: 2px; white-space: nowrap; }
+  .entry .when b { color: var(--ink); font-weight: 600; font-size: 17px; }
+  .entry .rail { border-radius: 3px; }
+  .entry .name { font-size: 19px; font-weight: 600; font-stretch: 92%; line-height: 1.2; overflow-wrap: anywhere; }
+  .entry .kind { color: var(--muted); font-size: 14px; margin-top: 1px; }
+  .entry .items { margin: 7px 0 0; padding: 0; list-style: none; font-size: 15px; display: flex; flex-wrap: wrap; gap: 3px 18px; }
+  .entry .items li { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .entry .items i { font-style: normal; color: var(--muted); margin-left: 6px; }
+  .entry .dur { font-size: 19px; font-weight: 600; white-space: nowrap; padding-top: 1px; }
+  .entry.hot, .entry:hover { background: color-mix(in srgb, var(--surface) 70%, transparent); }
+  .entry.flash { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { background: var(--surface); box-shadow: 0 0 0 2px var(--ink); } to { box-shadow: 0 0 0 2px transparent; } }
+  .dimmed .entry:not(.keep) { opacity: .28; }
+  .away { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 14px; padding: 5px 0 5px 140px; border-top: 1px solid var(--rule); }
+  .away::before { content: ""; width: 6px; height: 14px; border-left: 2px dotted var(--muted); }
+
+  .empty { padding: 44px 0; font-size: 18px; color: var(--muted); }
+  .empty button { font: inherit; color: var(--ink); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+  #status { margin-top: 26px; font-size: 13.5px; color: var(--muted); }
+  #status.error { color: #c0392b; }
+
+  @media (max-width: 640px) {
+    .entry { grid-template-columns: 6px minmax(0, 1fr) auto; column-gap: 12px; padding-right: 0; }
+    .entry .when { grid-column: 2 / -1; grid-row: 1; text-align: left; padding-bottom: 2px; }
+    .entry .rail { grid-row: 1 / span 2; grid-column: 1; }
+    .entry .body { grid-column: 2; grid-row: 2; }
+    .entry .dur { grid-column: 3; grid-row: 2; }
+    .away { padding-left: 18px; }
+    .ribbon { height: 64px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <nav class="pages" aria-label="Pages"><a href="/">ActivityWatch</a><a href="./">Time report</a><a href="timeline.html" aria-current="page">Timeline V2</a></nav>
+
+  <div class="top">
+    <h1 id="day"></h1>
+    <div class="nav">
+      <button id="prev" aria-label="Previous day">&larr;</button>
+      <button id="today">Today</button>
+      <button id="next" aria-label="Next day">&rarr;</button>
+    </div>
+  </div>
+  <div id="readout" aria-live="polite"></div>
+
+  <div id="view">
+    <div class="ribbon" id="ribbon"></div>
+    <div class="axis" id="axis" aria-hidden="true"></div>
+    <div class="lines" id="lines" role="group" aria-label="Show one line of work"></div>
+    <ol class="log" id="log"></ol>
+  </div>
+  <div id="status"></div>
+</main>
+<script src="common.js"></script>
+<script src="timeline.js"></script>
+</body>
+</html>
