@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time report</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1c1a; --muted: #6d6a63; --line: #e4e1d9;
+    --track: #efede7; --claude: #c8623a; --chrome: #2f6fbd; --other: #7a7f8a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --panel: #1f1f1c; --ink: #ecebe6; --muted: #a09d95; --line: #32312d;
+      --track: #2a2926; --claude: #e08a63; --chrome: #6ea4e6; --other: #9aa0ab;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 28px 16px 64px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 22px; }
+  h1 { font-size: 22px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+  #period { color: var(--muted); font-size: 15px; margin-right: auto; font-variant-numeric: tabular-nums; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button, .seg label {
+    font: inherit; font-size: 13.5px; color: var(--ink); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 7px; padding: 6px 11px; cursor: pointer;
+  }
+  button:hover, .seg label:hover { border-color: var(--muted); }
+  button:focus-visible, .seg input:focus-visible + label, summary:focus-visible { outline: 2px solid var(--chrome); outline-offset: 2px; }
+  .seg { display: inline-flex; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg label { border-radius: 0; margin-left: -1px; }
+  .seg label:first-of-type { border-radius: 7px 0 0 7px; margin-left: 0; }
+  .seg label:last-of-type { border-radius: 0 7px 7px 0; }
+  .seg input:checked + label { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); }
+
+  .summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .card .label { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 7px; }
+  .card .value { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+  .split { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--track); margin-bottom: 22px; }
+  .split div { height: 100%; }
+
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 16px; overflow: hidden; }
+  section > h2 {
+    font-size: 15px; font-weight: 650; margin: 0; padding: 13px 16px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 9px;
+  }
+  section > h2 .total { margin-left: auto; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .tree { padding: 6px 8px 10px; }
+  details { margin: 0; }
+  summary { list-style: none; cursor: pointer; border-radius: 6px; }
+  summary::-webkit-details-marker { display: none; }
+  .row {
+    display: grid; grid-template-columns: minmax(0, 1fr) 150px 72px; gap: 12px; align-items: center;
+    padding: 5px 8px; border-radius: 6px;
+  }
+  summary:hover > .row, .leaf:hover { background: var(--track); }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .name span.text { overflow: hidden; text-overflow: ellipsis; }
+  .caret { width: 10px; flex: none; color: var(--muted); font-size: 10px; transition: transform .12s; }
+  details[open] > summary .caret { transform: rotate(90deg); }
+  @media (prefers-reduced-motion: reduce) { .caret { transition: none; } }
+  .depth0 > summary .name, .depth0.leaf .name { font-weight: 600; }
+  .bar { height: 7px; background: var(--track); border-radius: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 4px; }
+  .time { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13.5px; }
+  .depth0 > summary .time, .depth0.leaf .time { color: var(--ink); }
+  .children { margin-left: 16px; border-left: 1px solid var(--line); padding-left: 4px; }
+  .more .name { color: var(--muted); font-style: italic; }
+  .empty { padding: 18px 16px; color: var(--muted); }
+  #status { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  #status.error { color: #c0392b; }
+  @media (max-width: 640px) {
+    .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .row { grid-template-columns: minmax(0, 1fr) 64px; }
+    .bar { display: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Time report</h1>
+    <div id="period"></div>
+    <div class="controls">
+      <button id="prev" aria-label="Previous period">&larr;</button>
+      <button id="today">Today</button>
+      <button id="next" aria-label="Next period">&rarr;</button>
+      <span class="seg" role="radiogroup" aria-label="Length of the period">
+        <input type="radio" name="days" id="d1" value="1" checked><label for="d1">Day</label>
+        <input type="radio" name="days" id="d7" value="7"><label for="d7">Week</label>
+      </span>
+      <label class="check"><input type="checkbox" id="idle"> Count idle time</label>
+    </div>
+  </header>
+
+  <div class="summary" id="summary"></div>
+  <div class="split" id="split" aria-hidden="true"></div>
+
+  <section><h2><span class="dot" style="background:var(--claude)"></span>Claude conversations<span class="total" id="claude-total"></span></h2><div class="tree" id="claude"></div></section>
+  <section><h2><span class="dot" style="background:var(--chrome)"></span>Chrome by profile<span class="total" id="chrome-total"></span></h2><div class="tree" id="chrome"></div></section>
+  <section><h2><span class="dot" style="background:var(--other)"></span>Other programs<span class="total" id="other-total"></span></h2><div class="tree" id="other"></div></section>
+  <div id="status"></div>
+</main>
+
+<script>
+"use strict";
+const API = "/api/0";
+const LEAF_LIMIT = 12;        // rows shown per group before the rest is added up
+const LABEL_PAD_MS = 6000;    // a reading stays valid until the next reading, at most this long
+const state = { start: startOfDay(new Date()), days: 1, countIdle: false };
+
+function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+function addDays(d, n) { const r = new Date(d); r.setDate(r.getDate() + n); return r; }
+function fmt(seconds) {
+  const s = Math.round(seconds);
+  if (s < 60) return s + "s";
+  const m = Math.round(s / 60);
+  if (m < 60) return m + "m";
+  return Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m";
+}
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// ---- Intervals -------------------------------------------------------------
+function toIntervals(events, from, to) {
+  const out = [];
+  for (const ev of events || []) {
+    const s = Math.max(new Date(ev.timestamp).getTime(), from);
+    const e = Math.min(new Date(ev.timestamp).getTime() + ev.duration * 1000, to);
+    if (e > s) out.push({ s, e, data: ev.data });
+  }
+  return out.sort((a, b) => a.s - b.s);
+}
+function mergeRanges(ranges) {
+  const out = [];
+  for (const r of ranges) {
+    const last = out[out.length - 1];
+    if (last && r.s <= last.e) last.e = Math.max(last.e, r.e);
+    else out.push({ s: r.s, e: r.e });
+  }
+  return out;
+}
+// Keep only the parts of `items` that lie inside `ranges`.
+function clipTo(items, ranges) {
+  const out = [];
+  let j = 0;
+  for (const it of items) {
+    while (j < ranges.length && ranges[j].e <= it.s) j++;
+    for (let k = j; k < ranges.length && ranges[k].s < it.e; k++) {
+      const s = Math.max(it.s, ranges[k].s), e = Math.min(it.e, ranges[k].e);
+      if (e > s) out.push({ s, e, data: it.data });
+    }
+  }
+  return out;
+}
+// Give every part of each item the label that was recorded at that time.
+function attribute(items, labels) {
+  const padded = labels.map((l, i) => {
+    const next = labels[i + 1];
+    return { s: l.s, e: Math.min(l.e + LABEL_PAD_MS, next ? Math.max(next.s, l.e) : Infinity), data: l.data };
+  });
+  const out = [];
+  let j = 0;
+  for (const it of items) {
+    while (j < padded.length && padded[j].e <= it.s) j++;
+    let cursor = it.s;
+    for (let k = j; k < padded.length && padded[k].s < it.e; k++) {
+      const s = Math.max(cursor, padded[k].s), e = Math.min(it.e, padded[k].e);
+      if (s > cursor) out.push({ s: cursor, e: s, data: it.data, label: null });
+      if (e > s) { out.push({ s, e, data: it.data, label: padded[k].data }); cursor = e; }
+    }
+    if (cursor < it.e) out.push({ s: cursor, e: it.e, data: it.data, label: null });
+  }
+  return out;
+}
+
+// ---- Trees -----------------------------------------------------------------
+function newNode(name) { return { name, secs: 0, children: new Map() }; }
+function addPath(root, path, secs) {
+  let node = root;
+  node.secs += secs;
+  for (const part of path) {
+    if (!node.children.has(part)) node.children.set(part, newNode(part));
+    node = node.children.get(part);
+    node.secs += secs;
+  }
+}
+function renderTree(container, root, color) {
+  container.replaceChildren();
+  if (root.secs < 1) { container.append(el("div", "empty", "No time recorded in this period.")); return; }
+  renderChildren(container, root, root.secs, color, 0);
+}
+function renderChildren(container, node, total, color, depth) {
+  const kids = [...node.children.values()].filter(k => k.secs >= 1).sort((a, b) => b.secs - a.secs);
+  const allLeaves = kids.every(k => k.children.size === 0);
+  const shown = allLeaves ? kids.slice(0, LEAF_LIMIT) : kids;
+  for (const kid of shown) container.append(renderNode(kid, total, color, depth));
+  if (shown.length < kids.length) {
+    const rest = kids.slice(shown.length);
+    const more = row(rest.length + " more", rest.reduce((a, k) => a + k.secs, 0), total, color, false);
+    more.classList.add("leaf", "more");
+    container.append(more);
+  }
+}
+function row(name, secs, total, color, hasChildren) {
+  const r = el("div", "row");
+  const n = el("div", "name");
+  if (hasChildren) n.append(el("span", "caret", "▶"));
+  const text = el("span", "text", name);
+  text.title = name;
+  n.append(text);
+  const bar = el("div", "bar"), fill = el("i");
+  fill.style.width = Math.max(1, (secs / total) * 100) + "%";
+  fill.style.background = color;
+  bar.append(fill);
+  r.append(n, bar, el("div", "time", fmt(secs)));
+  return r;
+}
+function renderNode(node, total, color, depth) {
+  if (node.children.size === 0) {
+    const leaf = row(node.name, node.secs, total, color, false);
+    leaf.classList.add("leaf", "depth" + depth);
+    return leaf;
+  }
+  const details = el("details", "depth" + depth);
+  details.open = depth === 0;
+  const summary = el("summary");
+  summary.append(row(node.name, node.secs, total, color, true));
+  const children = el("div", "children");
+  renderChildren(children, node, total, color, depth + 1);
+  details.append(summary, children);
+  return details;
+}
+
+// ---- Paths for the three groups --------------------------------------------
+function claudePath(label) {
+  if (!label) return ["Conversation not identified"];
+  const title = label.title || "Untitled";
+  if (label.tab === "Chat") return ["Chat", label.project || "Chats outside a Project", title];
+  const levels = (label.section || "").split("|").map(s => s.trim()).filter(Boolean);
+  return [...(levels.length ? levels : ["Code sessions outside a section"]), title];
+}
+function chromePath(piece, domains) {
+  const label = piece.label;
+  const profile = !label ? "Profile not identified"
+    : label.account ? label.profile + "  ·  " + label.account : label.profile;
+  const title = (piece.data.title || "").replace(/ - Google Chrome$/, "") || "Untitled";
+  return [profile, domains.get(title) || "Other pages", title];
+}
+function domainMap(webEvents) {
+  const map = new Map();
+  for (const ev of webEvents) {
+    try {
+      const host = new URL(ev.data.url).hostname.replace(/^www\./, "");
+      if (host && ev.data.title) map.set(ev.data.title, host);
+    } catch (e) { /* skip pages without a web address */ }
+  }
+  return map;
+}
+
+// ---- Data ------------------------------------------------------------------
+let bucketsPromise;
+function getBuckets() {
+  bucketsPromise = bucketsPromise || fetch(API + "/buckets/").then(r => r.json());
+  return bucketsPromise;
+}
+async function load() {
+  const from = state.start, to = addDays(state.start, state.days);
+  const buckets = Object.keys(await getBuckets());
+  const pick = prefix => buckets.filter(id => id.startsWith(prefix));
+  const groups = {
+    win: pick("aw-watcher-window_"), afk: pick("aw-watcher-afk_"),
+    claude: pick("aw-watcher-claude_"), profile: pick("aw-watcher-chrome-profile_"), web: pick("aw-watcher-web"),
+  };
+  const lines = [], names = [];
+  for (const [group, ids] of Object.entries(groups)) {
+    ids.forEach((id, i) => { lines.push(`${group}${i} = query_bucket("${id}");`); names.push([group, group + i]); });
+  }
+  lines.push("RETURN = {" + names.map(([, v]) => `"${v}": ${v}`).join(", ") + "};");
+  const response = await fetch(API + "/query/", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ timeperiods: [from.toISOString() + "/" + to.toISOString()], query: lines }),
+  });
+  if (!response.ok) throw new Error("ActivityWatch answered " + response.status);
+  const result = (await response.json())[0];
+  const data = { win: [], afk: [], claude: [], profile: [], web: [] };
+  for (const [group, variable] of names) data[group].push(...(result[variable] || []));
+  return { data, from: from.getTime(), to: Math.min(to.getTime(), Date.now()) };
+}
+
+function build({ data, from, to }) {
+  let windows = toIntervals(data.win, from, to);
+  if (!state.countIdle) {
+    const active = mergeRanges(toIntervals(data.afk.filter(e => e.data.status === "not-afk"), from, to));
+    windows = clipTo(windows, active);
+  }
+  const app = w => (w.data.app || "").toLowerCase();
+  const domains = domainMap(data.web);
+  const claude = newNode("Claude"), chrome = newNode("Chrome"), other = newNode("Other");
+
+  for (const p of attribute(windows.filter(w => app(w) === "claude.exe"), toIntervals(data.claude, from, to)))
+    addPath(claude, claudePath(p.label), (p.e - p.s) / 1000);
+  for (const p of attribute(windows.filter(w => app(w) === "chrome.exe"), toIntervals(data.profile, from, to)))
+    addPath(chrome, chromePath(p, domains), (p.e - p.s) / 1000);
+  for (const w of windows.filter(w => app(w) !== "claude.exe" && app(w) !== "chrome.exe"))
+    addPath(other, [(w.data.app || "Unknown").replace(/\.exe$/i, ""), w.data.title || "Untitled"], (w.e - w.s) / 1000);
+  return { claude, chrome, other };
+}
+
+function render(trees) {
+  const total = trees.claude.secs + trees.chrome.secs + trees.other.secs;
+  const cards = [
+    ["Tracked time", total, null], ["Claude", trees.claude.secs, "var(--claude)"],
+    ["Chrome", trees.chrome.secs, "var(--chrome)"], ["Other programs", trees.other.secs, "var(--other)"],
+  ];
+  const summary = document.getElementById("summary");
+  summary.replaceChildren(...cards.map(([label, secs, color]) => {
+    const card = el("div", "card"), l = el("div", "label");
+    if (color) { const dot = el("span", "dot"); dot.style.background = color; l.append(dot); }
+    l.append(label);
+    card.append(l, el("div", "value", fmt(secs)));
+    return card;
+  }));
+  const split = document.getElementById("split");
+  split.replaceChildren(...cards.slice(1).map(([, secs, color]) => {
+    const part = el("div");
+    part.style.width = (total ? (secs / total) * 100 : 0) + "%";
+    part.style.background = color;
+    return part;
+  }));
+  for (const [id, color] of [["claude", "var(--claude)"], ["chrome", "var(--chrome)"], ["other", "var(--other)"]]) {
+    renderTree(document.getElementById(id), trees[id], color);
+    document.getElementById(id + "-total").textContent = fmt(trees[id].secs);
+  }
+}
+
+function periodText() {
+  const opts = { weekday: "short", day: "numeric", month: "short", year: "numeric" };
+  const first = state.start.toLocaleDateString(undefined, opts);
+  if (state.days === 1) return first;
+  return first + " – " + addDays(state.start, state.days - 1).toLocaleDateString(undefined, opts);
+}
+
+let latest = null, requestNumber = 0;
+async function refresh() {
+  const status = document.getElementById("status");
+  document.getElementById("period").textContent = periodText();
+  const mine = ++requestNumber;
+  try {
+    const loaded = await load();
+    if (mine !== requestNumber) return;
+    latest = loaded;
+    render(build(latest));
+    status.className = "";
+    status.textContent = "Updated " + new Date().toLocaleTimeString();
+  } catch (error) {
+    status.className = "error";
+    status.textContent = "The report could not read the data from ActivityWatch: " + error.message;
+  }
+}
+
+document.getElementById("prev").onclick = () => { state.start = addDays(state.start, -state.days); refresh(); };
+document.getElementById("next").onclick = () => { state.start = addDays(state.start, state.days); refresh(); };
+document.getElementById("today").onclick = () => {
+  state.start = addDays(startOfDay(new Date()), state.days === 7 ? -6 : 0); refresh();
+};
+for (const input of document.querySelectorAll("input[name=days]")) {
+  input.onchange = () => {
+    const end = addDays(state.start, state.days);       // keep the last day of the period
+    state.days = Number(input.value);
+    state.start = addDays(end, -state.days);
+    refresh();
+  };
+}
+document.getElementById("idle").onchange = e => { state.countIdle = e.target.checked; if (latest) render(build(latest)); };
+setInterval(() => { if (addDays(state.start, state.days) > new Date()) refresh(); }, 60000);
+refresh();
+</script>
+</body>
+</html>
